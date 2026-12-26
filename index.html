@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Invitation names</title>
+<style>
+:root{--brown:#7a4f33;--line:#d9cdc0}
+*{box-sizing:border-box}
+body{margin:0;background:#f6f2ec;color:#3a2a1e;font:16px/1.5 "Nirmala UI","Noto Sans Gujarati","Segoe UI",sans-serif}
+main{max-width:1200px;margin:auto;padding:20px;display:grid;grid-template-columns:minmax(300px,420px) minmax(0,1fr);gap:28px}
+h1{font-size:22px;margin:0 0 12px}
+label{display:block;font-weight:600;margin-bottom:4px}
+.hint{font-size:14px;color:#6b584a;margin:0 0 8px}
+textarea{width:100%;height:300px;padding:10px;font:inherit;border:1px solid #b9a897;border-radius:6px;background:#fff;color:inherit;white-space:pre;overflow:auto}
+input[type=range]{width:100%;accent-color:var(--brown)}
+button{font:inherit;padding:9px 14px;border-radius:6px;border:1px solid var(--brown);background:#fff;color:var(--brown);cursor:pointer}
+button.main{background:var(--brown);color:#fff;width:100%;margin-top:14px;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+#status{min-height:24px;margin-top:8px;font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+#who{flex:1;min-width:150px;font-weight:600;overflow-wrap:anywhere}
+.pages{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.page{position:relative;align-self:start;border:1px solid var(--line)}
+.page img{display:block;width:100%}
+.page canvas{position:absolute}
+@media(max-width:850px){main{grid-template-columns:minmax(0,1fr);padding:14px}textarea{height:200px}}
+@media(max-width:500px){.pages{grid-template-columns:1fr}}
+[hidden]{display:none!important}
+#login{max-width:360px;margin:12vh auto 0;padding:20px}
+#login input{display:block;width:100%;min-height:46px;padding:9px 12px;margin-bottom:14px;font:inherit;border:1px solid #b9a897;border-radius:6px;background:#fff;color:inherit}
+#login p{min-height:24px;margin:10px 0 0;color:#9b2c1f}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+:focus-visible{outline:3px solid #c08a5e;outline-offset:2px}
+@media(max-width:850px){button{min-height:46px}.bar button{flex:1}#who{order:-1;flex-basis:100%}textarea{white-space:pre-wrap}input[type=range]{height:36px}}
+</style></head><body>
+<form id="login" hidden>
+<h1>Invitation names</h1>
+<label for="user">Username</label><input id="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password" required>
+<button class="main" id="enter">Log in</button><p id="loginmsg" role="alert"></p>
+</form>
+<main id="app" hidden>
+<section>
+<div class="top"><h1>Invitation names</h1><button id="logout" hidden>Log out</button></div>
+<label for="list">Guests</label>
+<p class="hint">One guest per line, in Gujarati or English. To fill the 2nd and 3rd lines of page 1, add them after a | sign:<br>રમેશભાઈ પટેલ | સહપરિવાર | આણંદ</p>
+<textarea id="list" spellcheck="false" placeholder="રમેશભાઈ પટેલ&#10;Sureshbhai Shah | Vadodara"></textarea>
+<label for="size" style="margin-top:12px">Text size</label>
+<input type="range" id="size" min="10" max="18" step="0.5" value="14">
+<button class="main" id="all">Download all</button>
+<div id="status" role="status"></div>
+</section>
+<section>
+<div class="bar"><button id="prev">Previous</button><button id="next">Next</button><span id="who"></span><button id="share" hidden>Share</button><button id="one">Download</button></div>
+<div class="pages">
+<div class="page"><img alt="Page 1" id="i0"><canvas id="c0"></canvas></div>
+<div class="page"><img alt="Page 2" id="i1"><canvas id="c1"></canvas></div>
+</div></section></main>
+<script>
+// The offline build puts the card data here; online it stays encrypted in card.bin until login.
+const LOCAL=null;
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+let CFG,BASE;
+const FONT='"Nirmala UI","Noto Sans Gujarati","Gujarati Sangam MN","Shruti",sans-serif', SCALE=5;
+const $=id=>document.getElementById(id), enc=new TextEncoder();
+let cur=0;
+const guests=()=>$('list').value.split(/\r?\n/).map(l=>l.split(/[|\t]/).map(s=>s.trim())).filter(g=>g[0]);
+
+// Draw the guest's text for one page; every row shrinks to fit its printed line.
+function draw(cv,page,g,k=SCALE){
+  const b=CFG.boxes[page];
+  cv.width=Math.round(b.w*k); cv.height=Math.round(b.h*k);
+  const x=cv.getContext('2d',{willReadFrequently:true});
+  x.scale(cv.width/b.w,cv.height/b.h); x.fillStyle=CFG.colours[page];
+  b.rows.forEach((r,i)=>{
+    const t=g&&g[i]; if(!t)return;
+    let s=+$('size').value; x.font=`${s}px ${FONT}`;
+    const w=x.measureText(t).width, max=b.w-r.x-2;
+    if(w>max){s*=max/w; x.font=`${s}px ${FONT}`}
+    x.fillText(t,r.x,r.y);
+  });
+}
+const pipe=async(bytes)=>new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+
+// The base PDF already places two blank masks; append new versions of just those two objects.
+async function makePdf(g){
+  const parts=[BASE], offs=[]; let pos=BASE.length;
+  const add=p=>{if(typeof p==='string')p=enc.encode(p);parts.push(p);pos+=p.length};
+  add('\n');
+  for(let p=0;p<2;p++){
+    const cv=document.createElement('canvas'); draw(cv,p,g);
+    const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data, a=new Uint8Array(d.length/4);
+    for(let i=0;i<a.length;i++)a[i]=d[i*4+3];
+    const z=await pipe(a); offs.push(pos);
+    add(`${CFG.masks[p]} 0 obj\n<</Type/XObject/Subtype/Image/Width ${cv.width}/Height ${cv.height}/ColorSpace/DeviceGray/BitsPerComponent 8/Filter/FlateDecode/Length ${z.length}>>\nstream\n`);
+    add(z); add('\nendstream\nendobj\n');
+  }
+  const start=pos;
+  add('xref\n0 1\n0000000000 65535 f \n'+offs.map((o,p)=>`${CFG.masks[p]} 1\n${String(o).padStart(10,'0')} 00000 n \n`).join('')+
+    `trailer\n<</Size ${CFG.size}/Root ${CFG.root} 0 R/Prev ${CFG.prev}>>\nstartxref\n${start}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+const clean=s=>s.replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').replace(/[. ]+$/,'').slice(0,80).trim()||'Guest';
+const fname=g=>`${clean(g[0])} - ${CFG.label}.pdf`;
+function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+
+const T=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
+const crc=u=>{let c=~0;for(let i=0;i<u.length;i++)c=T[(c^u[i])&255]^(c>>>8);return ~c>>>0};
+async function makeZip(list,tick){
+  const parts=[],dir=[];let pos=0;
+  for(let i=0;i<list.length;i++){
+    tick(i+1);
+    const u=new Uint8Array(await (await makePdf(list[i])).arrayBuffer());
+    const n=enc.encode(String(i+1).padStart(3,'0')+' '+fname(list[i]));
+    // shared fields: version, UTF-8 flag, stored, time, date (1 Jan 2027), crc, sizes, name length, extra length
+    const h=new DataView(new ArrayBuffer(26));
+    [20,0x800,0,0,(47<<9)|(1<<5)|1].forEach((v,k)=>h.setUint16(k*2,v,true));
+    h.setUint32(10,crc(u),true);h.setUint32(14,u.length,true);h.setUint32(18,u.length,true);h.setUint16(22,n.length,true);
+    const hb=new Uint8Array(h.buffer);
+    parts.push(Uint8Array.of(80,75,3,4),hb,n,new Blob([u]));
+    const tail=new DataView(new ArrayBuffer(14));tail.setUint32(10,pos,true);
+    dir.push(Uint8Array.of(80,75,1,2,20,0),hb,new Uint8Array(tail.buffer),n);
+    pos+=30+n.length+u.length;
+  }
+  const len=dir.reduce((s,d)=>s+d.length,0), e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,list.length,true);e.setUint16(10,list.length,true);e.setUint32(12,len,true);e.setUint32(16,pos,true);
+  return new Blob([...parts,...dir,e.buffer],{type:'application/zip'});
+}
+function show(){
+  if(!CFG)return;
+  const l=guests(); cur=Math.max(0,Math.min(cur,l.length-1));
+  [0,1].forEach(p=>{const c=$('c'+p);draw(c,p,l[cur],(c.clientWidth||300)*devicePixelRatio/CFG.boxes[p].w)});
+  $('who').textContent=l.length?`${cur+1} of ${l.length}: ${l[cur][0]}`:'Add a guest to see the card';
+  $('all').textContent=l.length?`Download all ${l.length} as ZIP`:'Download all';
+  $('all').disabled=$('one').disabled=$('share').disabled=!l.length;
+  $('prev').disabled=cur<=0; $('next').disabled=cur>=l.length-1;
+  try{localStorage.setItem('ms-guests',$('list').value);localStorage.setItem('ms-size',$('size').value)}catch{}
+}
+try{$('list').value=localStorage.getItem('ms-guests')||'';$('size').value=localStorage.getItem('ms-size')||14}catch{}
+$('list').oninput=$('size').oninput=show;
+$('prev').onclick=()=>{cur--;show()}; $('next').onclick=()=>{cur++;show()};
+const run=async f=>{try{await f()}catch(e){if(e.name!=='AbortError')$('status').textContent='Could not make the PDF: '+e.message}};
+$('one').onclick=()=>run(async()=>{const g=guests()[cur];save(await makePdf(g),fname(g));$('status').textContent='Downloaded '+fname(g)});
+$('all').onclick=()=>run(async()=>{
+  const l=guests();$('all').disabled=true;
+  try{save(await makeZip(l,i=>$('status').textContent=`Making ${i} of ${l.length}…`),CFG.label+' invitations.zip');$('status').textContent=`${l.length} invitations are in the ZIP in your Downloads.`}
+  finally{$('all').disabled=false}
+});
+if(navigator.canShare&&navigator.canShare({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]}))$('share').hidden=false;
+$('share').onclick=()=>run(async()=>{const g=guests()[cur];await navigator.share({files:[new File([await makePdf(g)],fname(g),{type:'application/pdf'})]})});
+addEventListener('resize',show);
+
+function start(d){
+  CFG=d.cfg; BASE=bytes(d.pdf); $('login').hidden=true; $('app').hidden=false;
+  [0,1].forEach(p=>{
+    const b=CFG.boxes[p],s=$('c'+p).style;s.left=b.l+'%';s.top=b.t+'%';s.width=b.pw+'%';s.height=b.ph+'%';
+    $('i'+p).onload=show; $('i'+p).src='data:image/jpeg;base64,'+d.img[p];
+  });
+  show();
+}
+// card.bin = 16-byte salt, 12-byte IV, AES-256-GCM data. The key comes from the username and password.
+let file;
+const card=()=>file??=fetch('card.bin').then(r=>{if(!r.ok)throw Error('download');return r.arrayBuffer()}).catch(e=>{file=null;throw e});
+const open_=async key=>JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:(await card()).slice(16,28)},key,(await card()).slice(28))));
+async function derive(u,p){
+  const k=await crypto.subtle.importKey('raw',enc.encode(u.trim().toLowerCase()+'\n'+p),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:(await card()).slice(0,16),iterations:600000},k,{name:'AES-GCM',length:256},true,['decrypt']);
+}
+$('login').onsubmit=async e=>{
+  e.preventDefault(); $('enter').disabled=true; $('loginmsg').textContent='';
+  try{
+    const k=await derive($('user').value,$('pass').value), d=await open_(k);
+    try{sessionStorage.setItem('k',JSON.stringify(await crypto.subtle.exportKey('jwk',k)))}catch{}
+    $('pass').value=''; start(d);
+  }catch(x){$('loginmsg').textContent=x.name==='OperationError'?'Wrong username or password.':'Could not load the card. Check your connection and try again.'}
+  $('enter').disabled=false;
+};
+$('logout').onclick=()=>{sessionStorage.removeItem('k');location.reload()};
+(async()=>{
+  if(LOCAL)return start(LOCAL);
+  $('logout').hidden=false;
+  try{const j=sessionStorage.getItem('k');if(j)return start(await open_(await crypto.subtle.importKey('jwk',JSON.parse(j),'AES-GCM',false,['decrypt'])))}catch{}
+  $('login').hidden=false; card().catch(()=>{});
+})();
+</script></body></html>
